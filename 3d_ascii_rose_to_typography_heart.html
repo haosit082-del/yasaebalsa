@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D ASCII Rose to Typography Heart</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      color: #f8e4ec;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000000;
+    }
+
+    .hud {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(16, 8, 12, 0.72);
+      border: 1px solid rgba(255, 160, 190, 0.22);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      z-index: 10;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .hud.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(12px);
+    }
+
+    .hud button {
+      appearance: none;
+      border: 1px solid rgba(255, 165, 195, 0.26);
+      background: rgba(255, 110, 155, 0.14);
+      color: #ffecf2;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .hud button:hover {
+      background: rgba(255, 110, 155, 0.28);
+      border-color: rgba(255, 180, 205, 0.5);
+    }
+
+    .hud button:active {
+      transform: scale(0.96);
+    }
+
+    .hud .stage-pill {
+      font-size: 11px;
+      color: #f3b8ca;
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .toggle-ui-btn {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 11;
+      appearance: none;
+      border: 1px solid rgba(255, 165, 195, 0.2);
+      background: rgba(16, 8, 12, 0.55);
+      color: rgba(255, 225, 235, 0.75);
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .toggle-ui-btn:hover {
+      background: rgba(255, 110, 155, 0.22);
+      color: #ffffff;
+    }
+
+    @media (max-width: 520px) {
+      .hud .stage-pill {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="3D ASCII Rose morphing into I love you Typography Heart"></canvas>
+
+  <button id="toggleUiBtn" class="toggle-ui-btn" type="button">Hide UI</button>
+
+  <div id="hud" class="hud">
+    <button id="playPauseBtn" type="button">Pause</button>
+    <button id="replayBtn" type="button">Replay</button>
+    <span id="stageLabel" class="stage-pill">Stage 1: ASCII Rose</span>
+  </div>
+
+  <script>
+    // =========================================================
+    // Easy-to-edit configuration constants
+    // =========================================================
+    const CENTER_TEXT = "ssnory";
+    const HEART_WORD = "I love you";
+    const ROSE_CHARS = " .:-=+*#%@";
+
+    (() => {
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d');
+
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const replayBtn = document.getElementById('replayBtn');
+      const toggleUiBtn = document.getElementById('toggleUiBtn');
+      const hud = document.getElementById('hud');
+      const stageLabel = document.getElementById('stageLabel');
+
+      // Timeline (seconds)
+      const T_STAGE1_END = 6.2;   // 0.0 -> 6.2s: ASCII rose blooms + full 360° rotation
+      const T_MORPH_DUR = 2.4;    // 6.2 -> 8.6s: Symbol dispersion & morph into heart
+      const T_TOTAL_CYCLE = 16.5; // Holds beating 3D typography heart before looping
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let fontSize = 10;
+      let cellW = 6;
+      let cellH = 9;
+      let cols = 0;
+      let rows = 0;
+      let roseFont = 'bold 10px monospace';
+
+      let isPlaying = true;
+      let uiVisible = true;
+      let elapsed = 0;
+      let lastTime = 0;
+      let rafId = null;
+
+      // 4 concentric sculpted rosebud rings
+      const PETAL_RINGS = [
+        { count: 4, baseR: 0.02, hMax: 0.56, halfAng: 1.02, rMid: 0.12, rTopClosed: 0.02, rTopOpen: 0.09, curl: 0.05, yOff: -0.14, phase: 0.0, twist: 0.52 },
+        { count: 5, baseR: 0.04, hMax: 0.60, halfAng: 0.90, rMid: 0.20, rTopClosed: 0.06, rTopOpen: 0.19, curl: 0.12, yOff: -0.18, phase: 0.72, twist: 0.42 },
+        { count: 6, baseR: 0.06, hMax: 0.62, halfAng: 0.80, rMid: 0.29, rTopClosed: 0.12, rTopOpen: 0.33, curl: 0.20, yOff: -0.22, phase: 0.30, twist: 0.30 },
+        { count: 6, baseR: 0.08, hMax: 0.60, halfAng: 0.76, rMid: 0.37, rTopClosed: 0.18, rTopOpen: 0.45, curl: 0.26, yOff: -0.26, phase: 0.92, twist: 0.20 }
+      ];
+
+      let morphParticles = [];
+      let morphInitialized = false;
+
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function easeOutCubic(t) {
+        const x = clamp(t, 0, 1);
+        return 1 - Math.pow(1 - x, 3);
+      }
+
+      function easeInOutCubic(t) {
+        const x = clamp(t, 0, 1);
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      }
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const minDim = Math.min(width, height);
+        fontSize = clamp(Math.round(minDim / 84), 7, 11);
+        cellH = Math.max(7, Math.round(fontSize * 0.94));
+        cellW = Math.max(5, Math.round(fontSize * 0.64));
+        cols = Math.max(30, Math.floor(width / cellW));
+        rows = Math.max(30, Math.floor(height / cellH));
+        roseFont = `bold ${fontSize}px "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace`;
+      }
+
+      function evalPetalPoint(ring, baseAngle, u, v, open) {
+        const widthProfile = Math.sin(Math.pow(v, 0.55) * Math.PI * 0.95);
+        const theta = baseAngle + u * ring.halfAng * widthProfile + v * ring.twist;
+
+        const rTop = ring.rTopClosed + (ring.rTopOpen - ring.rTopClosed) * open;
+        const rMid = ring.rMid * (0.66 + 0.34 * open);
+
+        const baseToTop = ring.baseR * (1 - v) + rTop * v;
+        const belly = Math.sin(v * Math.PI) * (rMid - (ring.baseR + rTop) * 0.5);
+        const edgeCup = (u * u - 0.5) * 0.03 * Math.sin(v * Math.PI);
+        const tipFlare = Math.pow(Math.max(0, v - 0.70) / 0.30, 2) * ring.curl * open;
+
+        const r = Math.max(0.005, baseToTop + belly + tipFlare + edgeCup);
+        const h = ring.yOff + v * ring.hMax * (0.76 + 0.24 * open);
+
+        return {
+          x: r * Math.sin(theta),
+          y: h,
+          z: r * Math.cos(theta)
+        };
+      }
+
+      // Rasterize the 3D rose onto the dense monospace ASCII grid
+      function renderRoseGrid(bloomP, rotY, timeSec) {
+        const gridSize = cols * rows;
+        const zBuf = new Float32Array(gridSize);
+        zBuf.fill(-1e9);
+        const charBuf = new Int16Array(gridSize);
+        charBuf.fill(-1);
+        const colorBuf = new Array(gridSize);
+        const isCoreBuf = new Uint8Array(gridSize);
+
+        const open = easeOutCubic(bloomP);
+        const scale = (0.40 + 0.60 * open) * Math.min(width, height) * 0.54;
+        const rotX = 0.44;
+
+        const cy = Math.cos(rotY);
+        const sy = Math.sin(rotY);
+        const cx = Math.cos(rotX);
+        const sx = Math.sin(rotX);
+
+        // Key light + specular half-vector
+        const lx = -0.36;
+        const ly = 0.72;
+        const lz = 0.59;
+        const hx = lx;
+        const hy = ly;
+        const hz = lz + 1.0;
+        const hLen = Math.hypot(hx, hy, hz) || 1;
+
+        const centerX = width * 0.5;
+        const centerY = height * 0.52;
+        const camDist = 3.4;
+        const rampMax = Math.max(1, ROSE_CHARS.length - 1);
+
+        function plotCell(wx, wy, wz, charIdx, color, isCore = 0, zBias = 0) {
+          const rx = wx * cy - wz * sy;
+          const rz1 = wx * sy + wz * cy;
+          const ry = wy * cx - rz1 * sx;
+          const rz = wy * sx + rz1 * cx + zBias;
+
+          const persp = camDist / (camDist - rz * 0.42);
+          const screenX = centerX + rx * scale * persp;
+          const screenY = centerY - ry * scale * persp;
+
+          const c = Math.floor(screenX / cellW);
+          const rCell = Math.floor(screenY / cellH);
+          if (c < 0 || c >= cols || rCell < 0 || rCell >= rows) return;
+
+          const idx = rCell * cols + c;
+          if (rz > zBuf[idx]) {
+            zBuf[idx] = rz;
+            charBuf[idx] = charIdx;
+            colorBuf[idx] = color;
+            isCoreBuf[idx] = isCore;
+          }
+        }
+
+        const uSteps = 32;
+        const vSteps = 34;
+        const eps = 0.03;
+
+        for (let ri = 0; ri < PETAL_RINGS.length; ri++) {
+          const ring = PETAL_RINGS[ri];
+          const ringOpen = clamp((open - ri * 0.06) / (1 - ri * 0.06), 0.03, 1);
+
+          for (let pi = 0; pi < ring.count; pi++) {
+            const baseAngle = (pi / ring.count) * Math.PI * 2 + ring.phase;
+
+            for (let vi = 1; vi <= vSteps; vi++) {
+              const v = vi / vSteps;
+              for (let ui = 0; ui <= uSteps; ui++) {
+                const u = (ui / uSteps) * 2 - 1;
+
+                const p = evalPetalPoint(ring, baseAngle, u, v, ringOpen);
+                const pu = evalPetalPoint(ring, baseAngle, clamp(u + eps, -1, 1), v, ringOpen);
+                const pv = evalPetalPoint(ring, baseAngle, u, Math.min(1, v + eps), ringOpen);
+
+                const dux = pu.x - p.x, duy = pu.y - p.y, duz = pu.z - p.z;
+                const dvx = pv.x - p.x, dvy = pv.y - p.y, dvz = pv.z - p.z;
+                let nx = duy * dvz - duz * dvy;
+                let ny = duz * dvx - dux * dvz;
+                let nz = dux * dvy - duy * dvx;
+                const nLen = Math.hypot(nx, ny, nz) || 1;
+                nx /= nLen; ny /= nLen; nz /= nLen;
+
+                const rnx = nx * cy - nz * sy;
+                const rnz1 = nx * sy + nz * cy;
+                const rny = ny * cx - rnz1 * sx;
+                const rnz = ny * sx + rnz1 * cx;
+
+                const diff = Math.abs(rnx * lx + rny * ly + rnz * lz);
+                const specDot = Math.abs((rnx * hx + rny * hy + rnz * hz) / hLen);
+                const spec = Math.pow(specDot, 12) * 0.6;
+
+                const foldAO = 0.24 + 0.76 * Math.pow(v, 0.65);
+                const rim = Math.pow(v, 2.3) * 0.34 + Math.pow(Math.abs(u), 3.0) * 0.14;
+                const lum = clamp((0.22 + diff * 0.56 + rim) * foldAO, 0.14, 1.0);
+
+                const charIdx = Math.min(rampMax, Math.max(1, Math.floor(lum * rampMax)));
+
+                // Bright white/pastel-pink highlights -> deep rose/magenta shadows
+                const whiteMix = clamp(spec * foldAO + Math.pow(lum, 2.3) * 0.38, 0, 1);
+                const rCol = Math.round(clamp(122 + lum * 133 + whiteMix * 55, 0, 255));
+                const gCol = Math.round(clamp(14 + lum * 96 + whiteMix * 145, 0, 255));
+                const bCol = Math.round(clamp(55 + lum * 115 + whiteMix * 115, 0, 255));
+
+                plotCell(p.x, p.y, p.z, charIdx, `rgb(${rCol},${gCol},${bCol})`, 0);
+              }
+            }
+          }
+        }
+
+        // Warm golden-yellow symbols (@, #, *) in the center core
+        const corePoints = 140;
+        const coreR = 0.082 * (0.35 + 0.65 * open);
+        for (let i = 0; i < corePoints; i++) {
+          const ang = i * 2.3999632;
+          const rad = coreR * Math.sqrt((i + 0.5) / corePoints);
+          const x3 = rad * Math.cos(ang);
+          const z3 = rad * Math.sin(ang);
+          const y3 = 0.32 + 0.045 * (1 - rad / Math.max(0.001, coreR)) + 0.008 * Math.sin(timeSec * 3.2 + i * 0.35);
+
+          const glow = 0.75 + 0.25 * Math.sin(timeSec * 3.5 + i * 0.4);
+          const charIdx = Math.min(rampMax, Math.max(Math.floor(rampMax * 0.65), Math.floor(glow * rampMax)));
+          const color = `rgb(255,${Math.round(188 + glow * 55)},${Math.round(58 + glow * 55)})`;
+          plotCell(x3, y3, z3, charIdx, color, 1, 0.08);
+        }
+
+        return { charBuf, colorBuf, isCoreBuf };
+      }
+
+      // Build Stage 2 morph particles from the occupied ASCII grid cells
+      function initMorphParticles(grid) {
+        morphParticles = [];
+        const cx = width * 0.5;
+        const cy = height * 0.49;
+
+        const cells = [];
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            const chIdx = grid.charBuf[idx];
+            if (chIdx <= 0) continue;
+            cells.push({
+              sx: c * cellW,
+              sy: r * cellH,
+              ch: ROSE_CHARS[chIdx] || '*',
+              color: grid.colorBuf[idx],
+              isCore: grid.isCoreBuf[idx] === 1
+            });
+          }
+        }
+
+        // Shuffle so the 300 "I love you" phrases originate evenly across the rose
+        for (let i = cells.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = cells[i]; cells[i] = cells[j]; cells[j] = tmp;
+        }
+
+        const WORD_COUNT = Math.min(300, cells.length); // 250-350 phrases
+
+        for (let i = 0; i < cells.length; i++) {
+          const cell = cells[i];
+          const isWord = i < WORD_COUNT;
+
+          // 3D volumetric heart target
+          const t = Math.random() * Math.PI * 2;
+          const fill = 0.18 + 0.82 * Math.pow(Math.random(), 0.55);
+          const hx = 16 * Math.pow(Math.sin(t), 3) * fill;
+          const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * fill;
+          const hz = (Math.random() - 0.5) * 9.5 * Math.sqrt(Math.max(0.08, 1 - fill * fill * 0.65));
+
+          // Swirling dispersion vector
+          const dx = cell.sx - cx;
+          const dy = cell.sy - cy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const burst = 65 + Math.random() * 140;
+          const swirl = (Math.random() - 0.5) * 1.6;
+          const bx = (dx / dist) * Math.cos(swirl) - (dy / dist) * Math.sin(swirl);
+          const by = (dx / dist) * Math.sin(swirl) + (dy / dist) * Math.cos(swirl);
+
+          // Swirling pink, red, and white text particle transition
+          const palettePick = Math.random();
+          let wordColor;
+          if (palettePick < 0.45) {
+            wordColor = `rgb(${225 + Math.round(Math.random() * 30)},${28 + Math.round(Math.random() * 35)},${55 + Math.round(Math.random() * 35)})`;
+          } else if (palettePick < 0.82) {
+            wordColor = `rgb(255,${95 + Math.round(Math.random() * 55)},${120 + Math.round(Math.random() * 45)})`;
+          } else {
+            wordColor = `rgb(255,${225 + Math.round(Math.random() * 30)},${232 + Math.round(Math.random() * 23)})`;
+          }
+
+          morphParticles.push({
+            sx: cell.sx,
+            sy: cell.sy,
+            ctrlX: cell.sx + bx * burst,
+            ctrlY: cell.sy + by * burst - 20,
+            ch: cell.ch,
+            startColor: cell.color,
+            hx,
+            hy,
+            hz,
+            isWord,
+            wordColor,
+            wordScale: 0.72 + Math.random() * 0.58,
+            wordAlpha: 0.55 + Math.random() * 0.45,
+            wordTilt: (Math.random() - 0.5) * 0.14,
+            delay: Math.random() * 0.42,
+            dur: 1.55 + Math.random() * 0.75
+          });
+        }
+      }
+
+      // Realistic double-heartbeat (lub-dub) curve
+      function getHeartbeatScale(timeSec) {
+        const cycle = (timeSec * 1.15) % 1.0;
+        const lub = Math.exp(-Math.pow((cycle - 0.12) / 0.055, 2));
+        const dub = Math.exp(-Math.pow((cycle - 0.28) / 0.065, 2)) * 0.65;
+        return 1.0 + 0.065 * (lub + dub);
+      }
+
+      function renderStage1(timeSec) {
+        const bloomP = clamp(timeSec / 2.6, 0, 1);
+        const rotY = easeInOutCubic(timeSec / T_STAGE1_END) * Math.PI * 2;
+        const grid = renderRoseGrid(bloomP, rotY, timeSec);
+
+        ctx.font = roseFont;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.globalAlpha = 1;
+
+        for (let r = 0; r < rows; r++) {
+          const y = r * cellH;
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            const chIdx = grid.charBuf[idx];
+            if (chIdx <= 0) continue;
+            ctx.fillStyle = grid.colorBuf[idx];
+            ctx.fillText(ROSE_CHARS[chIdx] || '*', c * cellW, y);
+          }
+        }
+
+        stageLabel.textContent = timeSec < 2.6 ? 'Stage 1: Blooming ASCII Rose' : 'Stage 1: 360° Rotation';
+      }
+
+      function renderStage2(stageTime) {
+        const cx = width * 0.5;
+        const cy = height * 0.49;
+        const heartBaseScale = Math.min(width, height) * 0.0175;
+        const morphGlobal = clamp(stageTime / T_MORPH_DUR, 0, 1);
+
+        const heartActive = clamp((stageTime - 1.1) / 1.4, 0, 1);
+        const beat = 1 + (getHeartbeatScale(stageTime) - 1) * heartActive;
+        const hRotY = Math.sin(stageTime * 0.75) * 0.30 * heartActive;
+        const hRotX = Math.cos(stageTime * 0.55) * 0.08 * heartActive;
+
+        const cyH = Math.cos(hRotY);
+        const syH = Math.sin(hRotY);
+        const cxH = Math.cos(hRotX);
+        const sxH = Math.sin(hRotX);
+
+        // Soft, dark crimson radial glow behind the heart
+        if (heartActive > 0.01) {
+          const glowR = Math.min(width, height) * 0.42 * beat;
+          const grad = ctx.createRadialGradient(cx, cy, glowR * 0.04, cx, cy, glowR);
+          grad.addColorStop(0, `rgba(175, 16, 48, ${0.34 * heartActive})`);
+          grad.addColorStop(0.55, `rgba(95, 8, 28, ${0.16 * heartActive})`);
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, width, height);
+        }
+
+        const renderList = [];
+        const camDist = 46;
+
+        for (let i = 0; i < morphParticles.length; i++) {
+          const p = morphParticles[i];
+
+          const hx3 = p.hx * cyH - p.hz * syH;
+          const hz1 = p.hx * syH + p.hz * cyH;
+          const hy3 = p.hy * cxH - hz1 * sxH;
+          const hz3 = p.hy * sxH + hz1 * cxH;
+
+          const persp = camDist / (camDist - hz3);
+          const targetX = cx + hx3 * heartBaseScale * beat * persp;
+          const targetY = cy + hy3 * heartBaseScale * beat * persp;
+
+          const localT = clamp((stageTime - p.delay) / p.dur, 0, 1);
+          const t = easeInOutCubic(localT);
+          const omt = 1 - t;
+
+          const x = omt * omt * p.sx + 2 * omt * t * p.ctrlX + t * t * targetX;
+          const y = omt * omt * p.sy + 2 * omt * t * p.ctrlY + t * t * targetY;
+
+          if (p.isWord) {
+            renderList.push({ isWord: true, x, y, z: hz3, persp, t, p });
+          } else {
+            const emberAlpha = t < 0.6 ? 0.95 : clamp(1 - (t - 0.6) / 0.4, 0, 1);
+            if (emberAlpha > 0.02) {
+              renderList.push({ isWord: false, x, y, z: hz3 - 5, t, alpha: emberAlpha, p });
+            }
+          }
+        }
+
+        renderList.sort((a, b) => a.z - b.z);
+
+        const baseWordPx = clamp(Math.min(width, height) / 58, 9, 14);
+
+        for (let i = 0; i < renderList.length; i++) {
+          const item = renderList[i];
+          const p = item.p;
+
+          if (!item.isWord) {
+            ctx.font = roseFont;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.globalAlpha = item.alpha;
+            ctx.fillStyle = item.t > 0.25 ? p.wordColor : p.startColor;
+            ctx.fillText(p.ch, item.x, item.y);
+          } else {
+            if (item.t < 0.55) {
+              ctx.font = roseFont;
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'top';
+              ctx.globalAlpha = 0.95 * (1 - item.t / 0.55);
+              ctx.fillStyle = item.t > 0.2 ? p.wordColor : p.startColor;
+              ctx.fillText(p.ch, item.x, item.y);
+            }
+            if (item.t > 0.35) {
+              const wordFade = clamp((item.t - 0.35) / 0.45, 0, 1);
+              const depthFade = clamp((item.z + 7) / 14, 0.38, 1.0);
+              const wordPx = Math.round(baseWordPx * p.wordScale * item.persp);
+
+              ctx.save();
+              ctx.translate(item.x, item.y);
+              ctx.rotate(p.wordTilt);
+              ctx.font = `600 ${wordPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.globalAlpha = wordFade * p.wordAlpha * depthFade;
+              ctx.fillStyle = p.wordColor;
+              ctx.fillText(HEART_WORD, 0, 0);
+              ctx.restore();
+            }
+          }
+        }
+
+        // Crisp glowing white serif name/word in the exact center above the heart layers
+        const centerFade = clamp((stageTime - 1.6) / 1.1, 0, 1);
+        if (centerFade > 0.01) {
+          const centerSize = Math.round(clamp(Math.min(width, height) / 14, 28, 54) * (0.96 + (beat - 1) * 0.6));
+          ctx.save();
+          ctx.font = `600 ${centerSize}px Georgia, "Times New Roman", serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.globalAlpha = centerFade;
+          ctx.shadowColor = 'rgba(255, 210, 225, 0.9)';
+          ctx.shadowBlur = 18;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(CENTER_TEXT, cx, cy);
+          ctx.restore();
+        }
+
+        ctx.globalAlpha = 1;
+        stageLabel.textContent = morphGlobal < 1 ? 'Stage 2: Symbol Morph' : 'Stage 2: Typography Heart';
+      }
+
+      function frame(now) {
+        if (!lastTime) lastTime = now;
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (isPlaying) {
+          elapsed += dt;
+          if (elapsed >= T_TOTAL_CYCLE) {
+            elapsed = 0;
+            morphInitialized = false;
+            morphParticles = [];
+          }
+        }
+
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+
+        if (elapsed < T_STAGE1_END) {
+          renderStage1(elapsed);
+        } else {
+          if (!morphInitialized) {
+            const snapshot = renderRoseGrid(1, Math.PI * 2, T_STAGE1_END);
+            initMorphParticles(snapshot);
+            morphInitialized = true;
+          }
+          renderStage2(elapsed - T_STAGE1_END);
+        }
+
+        rafId = requestAnimationFrame(frame);
+      }
+
+      playPauseBtn.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
+      });
+
+      replayBtn.addEventListener('click', () => {
+        elapsed = 0;
+        morphInitialized = false;
+        morphParticles = [];
+        isPlaying = true;
+        playPauseBtn.textContent = 'Pause';
+      });
+
+      toggleUiBtn.addEventListener('click', () => {
+        uiVisible = !uiVisible;
+        hud.classList.toggle('hidden', !uiVisible);
+        toggleUiBtn.textContent = uiVisible ? 'Hide UI' : 'Show UI';
+      });
+
+      window.addEventListener('resize', () => {
+        resize();
+        if (elapsed >= T_STAGE1_END) {
+          morphInitialized = false;
+        }
+      });
+
+      window.addEventListener('load', () => {
+        resize();
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(frame);
+      });
+    })();
+  </script>
+</body>
+</html>
